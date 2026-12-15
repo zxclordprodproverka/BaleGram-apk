@@ -1,0 +1,92 @@
+name: Build Bale Gram APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create Android source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname build.gradle)"
+          cat > build.gradle <<'BALE_EOF'
+          plugins { id 'com.android.application' version '8.7.3' apply false }
+          BALE_EOF
+          mkdir -p "$(dirname settings.gradle)"
+          cat > settings.gradle <<'BALE_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+          rootProject.name = 'BaleGram'
+          include ':app'
+          BALE_EOF
+          mkdir -p "$(dirname app/build.gradle)"
+          cat > app/build.gradle <<'BALE_EOF'
+          plugins { id 'com.android.application' }
+          android { namespace 'com.balegram.messenger'; compileSdk 35
+           defaultConfig { applicationId 'com.balegram.messenger'; minSdk 23; targetSdk 34; versionCode 1; versionName '1.0' }
+           compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          BALE_EOF
+          mkdir -p "$(dirname app/src/main/AndroidManifest.xml)"
+          cat > app/src/main/AndroidManifest.xml <<'BALE_EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"><uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.CAMERA"/><uses-permission android:name="android.permission.RECORD_AUDIO"/><application android:label="Bale Gram" android:icon="@drawable/logo" android:theme="@style/AppTheme" android:allowBackup="false" android:usesCleartextTraffic="false"><activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>
+          BALE_EOF
+          mkdir -p "$(dirname app/src/main/res/values/styles.xml)"
+          cat > app/src/main/res/values/styles.xml <<'BALE_EOF'
+          <resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">#141416</item><item name="android:statusBarColor">#141416</item><item name="android:navigationBarColor">#141416</item><item name="android:windowLightStatusBar">false</item><item name="android:colorAccent">#A8C2F9</item></style></resources>
+          BALE_EOF
+          mkdir -p "$(dirname app/src/main/java/com/balegram/messenger/MainActivity.java)"
+          cat > app/src/main/java/com/balegram/messenger/MainActivity.java <<'BALE_EOF'
+          package com.balegram.messenger;
+          import android.app.*;import android.os.*;import android.content.*;import android.content.pm.PackageManager;import android.net.Uri;import android.webkit.*;import android.widget.*;import android.view.*;import java.util.*;
+          public class MainActivity extends Activity {
+           private static final String HOME="https://balegramoff.neocities.org/";
+           private WebView web; private ValueCallback<Uri[]> picker; private PermissionRequest pending;
+           private boolean trusted(Uri u){return u!=null&&"https".equals(u.getScheme())&&"balegramoff.neocities.org".equalsIgnoreCase(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
+           @Override public void onCreate(Bundle b){super.onCreate(b);web=new WebView(this);web.setBackgroundColor(0xff141416);setContentView(web);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setMediaPlaybackRequiresUserGesture(true);CookieManager.getInstance().setAcceptCookie(true);CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
+           web.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){if(!r.isForMainFrame())return false;Uri u=r.getUrl();if(trusted(u))return false;if(Arrays.asList("https","http","tg","mailto").contains(u.getScheme())){try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(ActivityNotFoundException e){Toast.makeText(MainActivity.this,"Нет приложения для ссылки",Toast.LENGTH_SHORT).show();}}return true;}
+           @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){if(r.isForMainFrame())new AlertDialog.Builder(MainActivity.this).setTitle("Нет подключения").setMessage("Проверь интернет и доступность Bale Gram.").setPositiveButton("Повторить",(d,w)->web.loadUrl(HOME)).setNegativeButton("Закрыть",null).show();}});
+           web.setWebChromeClient(new WebChromeClient(){@Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams fp){if(picker!=null)picker.onReceiveValue(null);picker=cb;try{startActivityForResult(fp.createIntent(),42);}catch(Exception e){picker.onReceiveValue(null);picker=null;}return true;}
+           @Override public void onPermissionRequest(PermissionRequest r){runOnUiThread(()->{if(!trusted(r.getOrigin())){r.deny();return;}if(pending!=null){r.deny();return;}pending=r;ArrayList<String> needs=new ArrayList<>();for(String x:r.getResources()){String perm=x.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)?android.Manifest.permission.CAMERA:x.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)?android.Manifest.permission.RECORD_AUDIO:null;if(perm!=null&&checkSelfPermission(perm)!=PackageManager.PERMISSION_GRANTED&&!needs.contains(perm))needs.add(perm);}if(needs.isEmpty())finishPermission();else requestPermissions(needs.toArray(new String[0]),43);});}
+           @Override public void onPermissionRequestCanceled(PermissionRequest r){if(pending==r)pending=null;}});
+           if(b==null||web.restoreState(b)==null)web.loadUrl(HOME);}
+           private void finishPermission(){if(pending==null)return;ArrayList<String> ok=new ArrayList<>();for(String x:pending.getResources()){if(x.equals(PermissionRequest.RESOURCE_VIDEO_CAPTURE)&&checkSelfPermission(android.Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)ok.add(x);if(x.equals(PermissionRequest.RESOURCE_AUDIO_CAPTURE)&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)ok.add(x);}if(ok.isEmpty())pending.deny();else pending.grant(ok.toArray(new String[0]));pending=null;}
+           @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==43)finishPermission();}
+           @Override protected void onActivityResult(int r,int c,Intent i){super.onActivityResult(r,c,i);if(r==42&&picker!=null){picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(c,i));picker=null;}}
+           @Override protected void onSaveInstanceState(Bundle b){web.saveState(b);super.onSaveInstanceState(b);}
+           @Override protected void onPause(){super.onPause();CookieManager.getInstance().flush();}
+           @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else new AlertDialog.Builder(this).setMessage("Закрыть Bale Gram?").setPositiveButton("Да",(d,w)->finish()).setNegativeButton("Нет",null).show();}
+          }
+          BALE_EOF
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/logo.xml <<'BALE_EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+          <path android:fillColor="#17181B" android:pathData="M0,0H108V108H0Z"/>
+          <path android:fillColor="#FFFFFF" android:pathData="M21,49L87,25L75,83L54,65L43,76L44,58L72,36L37,54Z"/>
+          </vector>
+          BALE_EOF
+      - name: Install SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build APK
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Prepare APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk BaleGram.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BaleGram-APK
+          path: BaleGram.apk
+          if-no-files-found: error
+          retention-days: 7
