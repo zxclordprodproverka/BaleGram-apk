@@ -78,6 +78,8 @@ jobs:
           <path android:fillColor="#FFFFFF" android:pathData="M21,49L87,25L75,83L54,65L43,76L44,58L72,36L37,54Z"/>
           </vector>
           BALE_EOF
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install SDK
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Build APK
